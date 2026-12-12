@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan Barcode - MyDevo</title>
+<style>
+  body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#fff;color:#111;text-align:center}
+  h1{font-size:19px;margin:4px 0 12px}
+  video{width:100%;max-width:520px;aspect-ratio:3/4;max-height:65vh;object-fit:cover;background:#111;border-radius:14px}
+  p{min-height:44px;font-weight:600}
+  button{width:100%;max-width:520px;padding:14px;border:0;border-radius:10px;background:#D0011B;color:#fff;font-size:16px;font-weight:700}
+</style>
+</head>
+<body>
+<h1>Scan Barcode MyDevo</h1>
+<video id="v" playsinline muted></video>
+<p id="m">Membuka kamera…</p>
+<button id="x">Selesai, kembali ke aplikasi</button>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+var v = document.getElementById('v'), m = document.getElementById('m');
+var terakhir = '', waktu = 0, cv = document.createElement('canvas');
+document.getElementById('x').onclick = function () { window.close(); };
+
+function kirim(kode) {
+  var now = Date.now();
+  // Kode yang sama masih di depan kamera: abaikan
+  if (kode === terakhir && now - waktu < 1500) { waktu = now; return; }
+  terakhir = kode; waktu = now;
+  if (navigator.vibrate) navigator.vibrate(80);
+  if (!window.opener) { m.textContent = 'Tidak tersambung ke aplikasi. Buka halaman ini lewat tombol "Buka kamera scan".'; return; }
+  m.textContent = 'Terbaca: ' + kode + ' …';
+  window.opener.postMessage({ mydevoScan: kode }, '*');
+}
+
+window.addEventListener('message', function (e) {
+  if (e.source === window.opener && e.data && e.data.mydevoHasil) m.textContent = e.data.mydevoHasil;
+});
+
+async function mulai() {
+  try {
+    v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    await v.play();
+  } catch (e) { m.textContent = 'Kamera tidak bisa dibuka (' + e.name + '). Izinkan kamera lalu muat ulang.'; return; }
+
+  var det = null, zx = null;
+  try { if ('BarcodeDetector' in window) det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'] }); } catch (e) {}
+  if (!det) {
+    if (!window.ZXing) { m.textContent = 'Pembaca barcode gagal dimuat. Periksa internet lalu muat ulang.'; return; }
+    zx = new ZXing.MultiFormatReader();
+  }
+  m.textContent = 'Arahkan kamera ke barcode';
+
+  (async function ulang() {
+    if (v.videoWidth) {
+      try {
+        if (det) { var r = await det.detect(v); if (r.length) kirim(r[0].rawValue); }
+        else {
+          cv.width = Math.min(960, v.videoWidth);
+          cv.height = Math.round(cv.width * v.videoHeight / v.videoWidth);
+          cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+          kirim(zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText());
+        }
+      } catch (e) {}
+    }
+    setTimeout(ulang, 150);
+  })();
+}
+mulai();
+</script>
+</body>
+</html>
